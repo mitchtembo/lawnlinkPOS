@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
                 Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setTypeface(Typeface.MONOSPACE);p.setTextSize(fontSize);p.setColor(android.graphics.Color.BLACK);
                 for(int i=0;i<pages;i++) {
                     if(signal.isCanceled()){callback.onWriteCancelled();return;}
-                    boolean include=false; for(PageRange range:ranges) if(range.contains(i)){include=true;break;}
+                    boolean include=false; for(PageRange range:ranges) if(i >= range.getStart() && i <= range.getEnd()){include=true;break;}
                     if(!include)continue;
                     android.graphics.pdf.PdfDocument.Page page=doc.startPage(i);
                     android.graphics.Rect area=page.getInfo().getContentRect();
