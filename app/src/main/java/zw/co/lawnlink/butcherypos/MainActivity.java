@@ -38,6 +38,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String pendingExport;
     private String pendingBluetooth;
+    private boolean pendingPrinterChoice;
+    private static final String PRINTER_PREF = "printer_mac";
     private boolean printingBluetooth;
     private static final int BLUETOOTH_PERMISSION = 43;
     private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
@@ -87,9 +89,10 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(i,SAVE); } catch (Exception e) { pendingExport=null; Toast.makeText(MainActivity.this,"Could not open file saver",Toast.LENGTH_LONG).show(); }
             });
         }
+        @JavascriptInterface public void choosePrinter() { runOnUiThread(() -> selectBluetoothPrinter(null,true)); }
         @JavascriptInterface public void printBluetooth(String text) {
             runOnUiThread(() -> {
-                if (validReceipt(text)) selectBluetoothPrinter(text);
+                if (validReceipt(text)) selectBluetoothPrinter(text,false);
             });
         }
         @JavascriptInterface public void printReceipt(String text, int width) {
@@ -112,11 +115,11 @@ public class MainActivity extends Activity {
         if (text == null || text.isEmpty() || text.length() > 100000) { message("Receipt is empty or too long"); return false; }
         return true;
     }
-    private void selectBluetoothPrinter(String text) {
+    private void selectBluetoothPrinter(String text, boolean chooseOnly) {
         if (printingBluetooth) { message("A receipt is already being sent"); return; }
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            if (pendingBluetooth != null) { message("Bluetooth permission is pending"); return; }
-            pendingBluetooth = text;
+            if (pendingBluetooth != null || pendingPrinterChoice) { message("Bluetooth permission is pending"); return; }
+            pendingBluetooth = text; pendingPrinterChoice=chooseOnly;
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},BLUETOOTH_PERMISSION);
             return;
         }
@@ -126,18 +129,19 @@ public class MainActivity extends Activity {
             if (adapter == null || !adapter.isEnabled()) { message("Turn on Bluetooth and pair your receipt printer in Android settings."); return; }
             ArrayList<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
             if (devices.isEmpty()) { message("No paired devices. Pair your receipt printer in Android Bluetooth settings first."); return; }
+            if(!chooseOnly){String saved=getPreferences(MODE_PRIVATE).getString(PRINTER_PREF,"");for(BluetoothDevice device:devices){if(saved.equals(device.getAddress())){sendBluetooth(device,text);return;}}}
             String[] names = new String[devices.size()];
             for(int i=0;i<devices.size();i++) { BluetoothDevice device=devices.get(i); names[i]=(device.getName()==null?"Paired device":device.getName())+" ("+device.getAddress()+")"; }
             new AlertDialog.Builder(this).setTitle("Select ESC/POS receipt printer")
-                .setItems(names,(dialog,which)->sendBluetooth(devices.get(which),text))
+                .setItems(names,(dialog,which)->{BluetoothDevice device=devices.get(which);getPreferences(MODE_PRIVATE).edit().putString(PRINTER_PREF,device.getAddress()).apply();if(chooseOnly)message("Receipt printer selected. Use Test receipt to verify.");else sendBluetooth(device,text);})
                 .setNegativeButton("Cancel",null).show();
         } catch (Exception e) { message("Could not access paired Bluetooth devices. Check permissions."); }
     }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode,permissions,results);
         if (requestCode == BLUETOOTH_PERMISSION) {
-            String text=pendingBluetooth; pendingBluetooth=null;
-            if (results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED && text!=null) selectBluetoothPrinter(text);
+            String text=pendingBluetooth; boolean choose=pendingPrinterChoice; pendingBluetooth=null; pendingPrinterChoice=false;
+            if (results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED && (text!=null||choose)) selectBluetoothPrinter(text,choose);
             else message("Bluetooth permission is needed to print directly.");
         }
     }
