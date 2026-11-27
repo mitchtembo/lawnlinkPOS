@@ -2,11 +2,23 @@ plugins { id 'com.android.application' }
 android {
     namespace 'zw.co.lawnlink.butcherypos'
     compileSdk 35
+    def stableKey = System.getenv('POS_KEYSTORE_PATH')
+    if (stableKey) {
+        signingConfigs {
+            stable {
+                storeFile file(stableKey)
+                storePassword System.getenv('POS_KEYSTORE_PASSWORD')
+                keyAlias 'lawnlink'
+                keyPassword System.getenv('POS_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes { debug { signingConfig signingConfigs.stable } }
+    }
     defaultConfig {
         applicationId 'zw.co.lawnlink.butcherypos'
         minSdk 23
         targetSdk 35
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
     }
 }

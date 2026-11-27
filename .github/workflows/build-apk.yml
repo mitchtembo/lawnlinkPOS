@@ -27,7 +27,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
+      - name: Prepare permanent signing key (if configured)
+        env:
+          POS_KEYSTORE_B64: ${{ secrets.POS_KEYSTORE_B64 }}
+          POS_KEYSTORE_PASSWORD: ${{ secrets.POS_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -n "$POS_KEYSTORE_B64" && -n "$POS_KEYSTORE_PASSWORD" ]]; then
+            printf '%s' "$POS_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/lawnlink.p12"
+            chmod 600 "$RUNNER_TEMP/lawnlink.p12"
+            echo "POS_KEYSTORE_PATH=$RUNNER_TEMP/lawnlink.p12" >> "$GITHUB_ENV"
+          fi
       - name: Build APK
+        env:
+          POS_KEYSTORE_PASSWORD: ${{ secrets.POS_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v6
         with:
