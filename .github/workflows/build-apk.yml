@@ -42,8 +42,18 @@ jobs:
         env:
           POS_KEYSTORE_PASSWORD: ${{ secrets.POS_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Name distributable APK
+        id: apk
+        shell: bash
+        run: |
+          version=$(sed -nE "s/^[[:space:]]*versionName[[:space:]]+['\"]([^'\"]+)['\"].*/\1/p" app/build.gradle)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]
+          mkdir -p dist
+          filename="Lawnlink-Butchery-POS-v${version}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$filename"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
         with:
           name: Lawnlink-Butchery-POS-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist/${{ steps.apk.outputs.filename }}
           if-no-files-found: error
