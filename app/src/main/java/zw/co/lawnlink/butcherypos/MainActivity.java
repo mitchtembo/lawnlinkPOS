@@ -251,7 +251,7 @@ public class MainActivity extends com.facebook.react.ReactActivity {
             finally {if(doc!=null)doc.close();}
         }
     }
-    @Override protected void onActivityResult(int request,int result,Intent data) {
+    @Override public void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==PICK && pendingImport!=null){
             com.facebook.react.bridge.Promise p=pendingImport;pendingImport=null;
