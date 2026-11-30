@@ -1,0 +1,3 @@
+# React Native Standard preview — 1.8.0
+
+A native React Native 0.81.6 UI, not a WebView restyle. Independent package zw.co.lawnlink.butcherypos.rnpreview: no automatic migration or modification of existing Standard or Fiscal data. Create manager PIN, then restore a verified Standard JSON backup through Settings if desired. Fiscal backups rejected. Native AtomicFile persistence, PIN PBKDF2 and Bluetooth/PDF bridge. USD cash only, no FDMS. Core sale, stock, refund, reporting, catalogue import/export, staff and backup workflows included; preview hardware acceptance testing required. Existing stable WebView Standard remains fallback. Delivery cost averaging, detailed stock movement UI, and complete legacy feature parity are not yet implemented in this preview.
