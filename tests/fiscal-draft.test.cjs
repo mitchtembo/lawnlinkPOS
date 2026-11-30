@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const {buildSaleDraft}=require('../app/src/main/assets/fiscal-draft.js');
+const taxes=[{taxID:7,taxPercent:0},{taxID:8,taxPercent:15.5},{taxID:9,taxPercent:null}]; // synthetic test rates, not Zimbabwe tax advice
+const base={id:1,items:[{sku:'BEEF',name:'Beef',unit:'kg',price:800,qty:625}],total:500,cash:1000,change:500};
+const map={BEEF:{taxId:7,hsCode:'02013000'}};
+const draft=buildSaleDraft(base,map,taxes,'TEST-001');
+assert.equal(draft.lines[0].quantity,.625);
+assert.equal(draft.lines[0].price,8);
+assert.equal(draft.payments[0].amount,5);
+assert.equal(draft.linesTaxInclusive,true);
+assert.equal(draft.lines[0].hsCode,'02013000');
+assert.equal(draft.currency,'USD');
+assert.throws(()=>buildSaleDraft(base,{},taxes,'TEST-001'),/Missing tax mapping/);
+assert.throws(()=>buildSaleDraft(base,{BEEF:{taxId:999}},taxes,'TEST-001'),/Tax ID not supplied/);
+assert.throws(()=>buildSaleDraft(base,{BEEF:{taxId:7}},taxes,'TEST-001'),/HS code/);
+assert.throws(()=>buildSaleDraft(base,{BEEF:{taxId:9}},taxes,'TEST-001'),/HS code/);
+assert.throws(()=>buildSaleDraft({...base,change:0},map,taxes,'TEST-001'),/Cash\/change/);
+assert.throws(()=>buildSaleDraft({...base,total:501,change:499},map,taxes,'TEST-001'),/does not match/);
+assert.throws(()=>buildSaleDraft({...base,items:[{...base.items[0],unit:'each'}]},map,taxes,'TEST-001'),/Fractional/);
+const exempt=buildSaleDraft(base,{BEEF:{taxId:9,hsCode:'02013000'}},taxes,'TEST-002');
+assert.equal(exempt.lines[0].taxPercent,null);
+const taxable=buildSaleDraft(base,{BEEF:{taxId:8}},taxes,'TEST-003');
+assert.equal(taxable.lines[0].taxPercent,15.5);
+const mixed={items:[...base.items,{sku:'PACK',name:'Pack',unit:'each',price:250,qty:2000}],total:1000,cash:2000,change:1000};
+assert.equal(buildSaleDraft(mixed,{...map,PACK:{taxId:8}},taxes,'TEST-004').payments[0].amount,10);
+assert.throws(()=>buildSaleDraft(base,map,taxes,''),/invoice reference/);
+console.log('Fiscal draft tests passed');

@@ -1,0 +1,21 @@
+# ZIMRA FDMS integration — test-only development
+
+This branch is isolated from stable v1.5. Nothing here is certified or authorised for live fiscalisation. Do not install over a live till. Do not place credentials, private keys, activation keys, taxpayer records or certificates in this public repository.
+
+## Design
+
+Use the MIT-licensed [zimra-fdms SDK](https://github.com/munashe-chivandire/zimra-fdms) platform-independent core with a native Android Keystore ECDSA signer, HTTPS mutual-TLS transport and durable native state. The existing POS is a Java Activity + offline WebView, not React Native; adapt the core's interfaces rather than adding the React Native runtime. Pin and verify the upstream version before importing. Android OS support must be validated, including Keystore support.
+
+Phase 1 adds a pure, unconnected receipt draft adapter and regression tests. The sales flow remains unchanged. Run `node tests/fiscal-draft.test.cjs`. All test taxes/HS codes are synthetic fixtures, not approved product classifications.
+
+## Next stages
+
+1. Create test device in the [ZIMRA test portal](https://fdmsops.zimra.co.zw/fdms-public/add-device). Register using test serial, device ID, activation key and device model. Store private device key only in Android Keystore; keep certificate metadata separately from APK signing credentials.
+2. Implement native secure registration, certificate renewal, TLS trust and test-only endpoint allowlist. Retrieve taxpayer, branch, operating mode, applicable tax IDs and validity dates from GetConfig.
+3. Manager-only per-SKU tax mapping. Prices tax-inclusive; use configured current FDMS tax IDs, distinguish exempt from zero-rated and obtain accountant-approved HS codes. Do not guess tax rates or classifications. The draft adapter checks mappings but does not yet check tax effective dates or product legal classification.
+4. Implement a durable sale intent / fiscal journal with unique invoice references, recovery and reconciliation. Coordinate local stock and sales commits with numbered signed receipts, persist counters/hash chain and pending submits before network calls. No duplicate receipts after restart or ambiguous timeout. Do not silently revert to non-fiscal mode.
+5. Fiscal day open, status, submit, close and offline handling according to device operating mode and applicable ZIMRA rules; do not close a day with unresolved receipts. Cash reconciliation is separate from FDMS day closure.
+6. Print valid QR, taxpayer and device details, receipt numbers, taxes and verification data only from signed fiscal records. Credit notes link to original fiscal invoices; never erase fiscal transactions. Prevent duplicate credits. Backups must not rewind fiscal counters or transplant device keys.
+7. Test simulator and real FDMS sandbox, including weighted meat, mixed taxes, cash change, duplicate prevention, lost responses, restart, credit notes, day close, physical QR/printing and certificate recovery. Build a separately installed test APK with test-only identity/signing. No production activation until ZIMRA onboarding and approval are complete.
+
+References: [ZIMRA FDMS onboarding](https://www.zimra.co.zw/news/22-taxmans-corner/2307-compliance-with-the-zimra-fiscalisation-data-management-system-fdms), [HS codes](https://www.zimra.co.zw/news/2308-use-of-harmonized-system-codes-hs-codes-under-domestic-taxes-in-recording-of-sales-transactions-using-fiscal-devices).
