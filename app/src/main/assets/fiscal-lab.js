@@ -23,7 +23,7 @@ async function context(){
   const c=makeDevice();await c.device.loadPersistedState();c.config=await c.device.getConfig();c.status=await c.device.getStatus();return c;
 }
 async function guard(c){
-  if(await storage.get('lab-intent')||await c.device.pendingReceipt())throw Error('A test receipt is unresolved. Use Review pending; do not submit another receipt.');
+  if(await storage.get('pos-intent')||await storage.get('lab-intent')||await c.device.pendingReceipt())throw Error('A test receipt is unresolved. Use Review pending; do not submit another receipt.');
   const action=await read('lab-day-action');
   if(action){
     if(action.type==='close'&&c.status.fiscalDayStatus==='FiscalDayClosed'){await c.device.clearPersistedState();await storage.delete('lab-day-action');}
@@ -78,7 +78,7 @@ async function close(){
  return {message:'Close request accepted; use Refresh status to check final closure',response:res};
 }
 async function refresh(){const c=await context();const action=await read('lab-day-action');if(action?.type==='close'&&c.status.fiscalDayStatus==='FiscalDayClosed'){await c.device.clearPersistedState();await storage.delete('lab-day-action')}else if(action?.type==='open'&&c.status.fiscalDayStatus==='FiscalDayOpened'&&c.device.getState()?.fiscalDayNo===c.status.lastFiscalDayNo){await storage.delete('lab-day-action')}return status()}
-const commands={refresh,open,submit,review,close,last:async()=>await read('lab-record')||'No completed test receipt'};
+const commands={refresh,open,submit,review:async()=>await storage.get('pos-intent')?recoverPos(commitFiscalLocal):review(),close,last:async()=>await read('lab-record')||'No completed test receipt'};
 function run(cmd){
  if(busy)return;
  if(['open','submit','close'].includes(cmd)&&!confirm('Perform '+cmd+' against ZIMRA TEST only?'))return;
@@ -87,8 +87,49 @@ function run(cmd){
 }
 function show(){
  if(busy)return;
- modal('<div class="heading"><h2>FDMS TEST lab</h2><button id="fiscal-dismiss">×</button></div><p class="hint">Sandbox only. Open day, submit a fixed $5 diagnostic meat sale, review the response and close. No stock or till records are changed. Do not repeat uncertain requests.</p><div class="modal-actions"><button data-fiscal-command="refresh">Refresh status</button><button data-fiscal-command="open">Open fiscal day</button><button class="primary" data-fiscal-command="submit">Submit $5 test receipt</button><button data-fiscal-command="last">Last receipt / QR data</button><button data-fiscal-command="review">Review pending</button><button data-fiscal-command="close">Close fiscal day</button></div><pre id="fiscal-out" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto">Select Refresh status first.</pre>');
+ modal('<div class="heading"><h2>FDMS TEST lab</h2><button id="fiscal-dismiss">×</button></div><p class="hint">Sandbox only. Open day, submit a fixed $5 diagnostic meat sale, review the response and close. No stock or till records are changed. Do not repeat uncertain requests.</p><div class="fiscal-controls"><button data-fiscal-command="refresh">Refresh status</button><button data-fiscal-command="open">Open fiscal day</button><button class="primary" data-fiscal-command="submit">Submit $5 test receipt</button><button data-fiscal-command="last">Last receipt / QR data</button><button data-fiscal-command="review">Review pending</button><button data-fiscal-command="close">Close fiscal day</button></div><pre id="fiscal-out" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto">Select Refresh status first.</pre>');
  document.querySelectorAll('[data-fiscal-command]').forEach(b=>b.onclick=()=>run(b.dataset.fiscalCommand));document.getElementById('fiscal-dismiss').onclick=()=>{if(!busy)closeModal()};
 }
-window.FiscalLab={show};
+
+async function fiscalCheckout(sale,mappings,commitLocal){
+ if(busy)throw Error('Fiscal engine busy');
+ busy=true;
+ try{
+  const c=await context();await guard(c);
+  const state=c.device.getState();
+  if(c.config.deviceOperatingMode!=='Online'||c.status.fiscalDayStatus!=='FiscalDayOpened'||!state||state.fiscalDayNo!==c.status.lastFiscalDayNo)throw Error('Ask manager to open fiscal day first');
+  if(state.redErrors?.length||(c.status.lastReceiptGlobalNo??0)!==state.receiptGlobalNo)throw Error('Fiscal counters or validation errors need review');
+  const taxes=c.config.applicableTaxes.filter(t=>(!t.validFrom||Date.parse(t.validFrom)<=Date.now())&&(!t.validTill||Date.parse(t.validTill)>=Date.now()));
+  const invoice='TEST-POS-'+c.identity.deviceId+'-'+(state.receiptGlobalNo+1);
+  const draft=LawnlinkFiscalDraft.buildSaleDraft(sale,mappings,taxes,invoice);
+  const prepared=await c.device.signReceipt(c.sdk.receiptInputFromJson(draft));
+  const intent={sale,prepared,deviceId:c.identity.deviceId,fiscalDayNo:state.fiscalDayNo};
+  await write('pos-intent',intent);await storage.delete('lab-response');
+  const result=await c.device.submitPrepared(prepared);
+  const record=makeRecord(intent,result.receipt,result.response,result.qrData);
+  await write('pos-record',record);
+  commitLocal(record);
+  await storage.delete('pos-intent');
+  return record;
+ }finally{busy=false}
+}
+function makeRecord(intent,receipt,response,qrData){
+ if(!response||!Number.isSafeInteger(response.receiptID)||response.receiptID<=0||!response.receiptServerSignature?.signature||receipt.invoiceNo!==intent.prepared.receipt.invoiceNo||!Array.isArray(response.validationErrors??[]))throw Error('Incomplete FDMS response; review pending');
+ return {sale:intent.sale,deviceId:intent.deviceId,fiscalDayNo:intent.fiscalDayNo,receipt,response,qrData:qrData||null,verified:false};
+}
+async function recoverPos(commitLocal){
+ if(busy)throw Error('Fiscal engine busy');busy=true;
+ try{
+  const intent=await read('pos-intent');if(!intent)return 'No pending POS sale';
+  const c=await context(),state=c.device.getState(),pending=await c.device.pendingReceipt(),response=await read('lab-response');
+  if(!pending&&state?.receiptGlobalNo===intent.prepared.receipt.receiptGlobalNo&&response?.receipt?.invoiceNo===intent.prepared.receipt.invoiceNo){
+   const record=makeRecord(intent,response.receipt,response.response,c.device.qrData(intent.prepared));
+   await write('pos-record',record);commitLocal(record);await storage.delete('pos-intent');return 'POS sale recovered. Reprint from Sales.';
+  }
+  return 'Unresolved POS sale. Do not retry or close. Developer review required. Invoice '+intent.prepared.receipt.invoiceNo+'; server last global '+c.status.lastReceiptGlobalNo;
+ }finally{busy=false}
+}
+function pendingPos(){return !!native('fiscalStorage','get','pos-intent','')}
+async function taxConfig(){const c=await context();return c.config.applicableTaxes}
+window.FiscalLab={show,fiscalCheckout,recoverPos,pendingPos,taxConfig};
 })();

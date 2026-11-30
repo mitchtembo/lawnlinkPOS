@@ -27,3 +27,7 @@ The branch now installs as `zw.co.lawnlink.butcherypos.fiscaltest`, separate fro
 ## Phase 3 — SDK-backed sandbox laboratory
 
 Pinned upstream commit `5eaf3e4fc680c7065c43927b6bf81e8c1ef7ee35` (0.4.1) bundled from source with its MIT license. Android native adapter supplies non-exportable ECDSA signing, fixed test-host mTLS transport, and atomic private preferences. Manager settings expose controlled open-day, $5 synthetic receipt (0.625kg at $8/kg, Non-VAT tax from FDMS, illustrative HS code), response/QR data, close-day and review. This is deliberately not connected to normal checkout. Ambiguous receipt/day writes stop further mutations; manual recovery is required for unresolved outcomes. QR bitmap/thermal printing, credit notes, tax mapping and fully automated crash recovery are not implemented. Test package and signing key unchanged.
+
+## Phase 4 — sandbox POS checkout
+
+Normal Sell submits online test fiscal invoices using explicit manager-configured per-SKU tax/HS mappings. A durable native intent precedes network submission; local sales and stock commit only after a complete response. Local recovery is idempotent when response and SDK state match; uncertain outcomes block further transactions for developer review. Fiscal refunds disabled until credit notes implemented. Receipt shows fiscal reference, tax and verification URL; physical QR bitmap printing remains pending. This build remains test-only; no production credentials or sales.

@@ -198,7 +198,7 @@ final class FiscalSetup {
     }catch(Exception e){return resultError(e);}}
     String engineStorage(String op,String key,String value){try{
         identity();
-        if(!key.matches("(day-state|pending-submit|last-receipt-global-no|lab-intent|lab-record|lab-day-action|lab-response)"))throw new SecurityException("Unknown storage key");
+        if(!key.matches("(day-state|pending-submit|last-receipt-global-no|lab-intent|lab-record|lab-day-action|lab-response|pos-intent|pos-record)"))throw new SecurityException("Unknown storage key");
         SharedPreferences store=enginePrefs();
         if("get".equals(op))return new JSONObject().put("value",store.contains(key)?store.getString(key,""):JSONObject.NULL).toString();
         if("set".equals(op)){if(value.length()>2*1024*1024)throw new IOException("State too large");commit(store.edit().putString(key,value));}
