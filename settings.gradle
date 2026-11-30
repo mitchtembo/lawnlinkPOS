@@ -1,6 +1,6 @@
 pluginManagement { includeBuild("node_modules/@react-native/gradle-plugin"); repositories { google(); mavenCentral(); gradlePluginPortal() } }
 plugins { id("com.facebook.react.settings") }
-extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand(['node', 'node_modules/@react-native-community/cli/build/bin.js', 'config'], settingsDir, files('package.json','package-lock.json','react-native.config.js')) }
 rootProject.name = 'Lawnlink POS Native'
 include ':app'
 includeBuild('node_modules/@react-native/gradle-plugin')
