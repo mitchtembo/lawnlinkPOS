@@ -47,12 +47,32 @@
       // issue an invoice whose rounding disagrees with the POS ledger.
       if(Math.round(price*(qty/1000))!==amount)fail('Weighted rounding mismatch for '+item.sku);
       sum=integer(sum+amount,1,'receipt subtotal');
-      return {name:item.name,price:price/100,quantity:qty/1000,taxId,taxPercent:percent,...(hsCode?{hsCode}:{})};
+      return {name:item.unit==='kg'?item.name.slice(0,195)+' (kg)':item.name.slice(0,200),price:price/100,quantity:qty/1000,taxId,taxPercent:percent,...(hsCode?{hsCode}:{})};
     });
     if(sum!==total)fail('Fiscal receipt total does not match the POS sale');
     // JSON-compatible draft; call the SDK receiptInputFromJson or cents()
     // adapter before signing. Payments are net sale value, NOT cash tendered.
     return {receiptType:'FiscalInvoice',currency:'USD',invoiceNo,linesTaxInclusive:true,lines,payments:[{moneyType:'Cash',amount:total/100}]};
   }
-  return {buildSaleDraft};
+  function buildCreditDraft(original,reason,invoiceNo){
+    const r=original?.fiscal?.receipt, response=original?.fiscal?.response;
+    if(!r||r.receiptType!=='FiscalInvoice'||!Number.isSafeInteger(response?.receiptID)||response.receiptID<=0||(response.validationErrors||[]).length)fail('Original invoice must be accepted without validation errors');
+    if(r.receiptCurrency!=='USD'||!r.receiptLinesTaxInclusive||!Array.isArray(r.receiptLines)||!r.receiptLines.length||Math.round(r.receiptTotal*100)!==original.total)fail('Unsupported original receipt');
+    if(typeof reason!=='string'||!reason.trim()||reason.length>180)fail('Refund reason required');
+    if(!/^[A-Za-z0-9-]{1,50}$/.test(invoiceNo))fail('Invalid credit reference');
+    let sum=0;
+    const lines=r.receiptLines.map(l=>{
+      const price=Math.round(l.receiptLinePrice*100),qty=l.receiptLineQuantity;
+      if(l.receiptLineType!=='Sale'||!Number.isSafeInteger(price)||price<=0||!Number.isFinite(qty)||qty<=0)fail('Unsupported original line');
+      const cents=Math.round(l.receiptLineTotal*100);
+      // SDK rounds negative products with Math.round. Refuse asymmetric half-cent
+      // cases instead of crediting a different value from the original.
+      if(Math.round(-price*qty)!==-cents)fail('Original weighted line cannot be exactly reversed by this engine');
+      sum+=cents;
+      return {name:l.receiptLineName,price:-price/100,quantity:qty,taxId:l.taxID,taxPercent:l.taxPercent??null,...(l.taxCode?{taxCode:l.taxCode}:{}),...(l.receiptLineHSCode?{hsCode:l.receiptLineHSCode}:{})};
+    });
+    if(sum!==original.total||r.receiptPayments.length!==1||r.receiptPayments[0].moneyTypeCode!=='Cash'||Math.round(r.receiptPayments[0].paymentAmount*100)!==sum)fail('Original total or payment mismatch');
+    return {receiptType:'CreditNote',currency:r.receiptCurrency,invoiceNo,notes:reason.trim(),creditDebitNote:{receiptID:response.receiptID},linesTaxInclusive:true,lines,payments:[{moneyType:'Cash',amount:-sum/100}],...(r.buyerData?{buyer:r.buyerData}:{})};
+  }
+  return {buildSaleDraft,buildCreditDraft};
 });

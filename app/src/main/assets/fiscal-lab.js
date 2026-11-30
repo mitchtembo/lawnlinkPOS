@@ -91,7 +91,7 @@ function show(){
  document.querySelectorAll('[data-fiscal-command]').forEach(b=>b.onclick=()=>run(b.dataset.fiscalCommand));document.getElementById('fiscal-dismiss').onclick=()=>{if(!busy)closeModal()};
 }
 
-async function fiscalCheckout(sale,mappings,commitLocal){
+async function fiscalCheckout(sale,mappings,commitLocal,credit=null){
  if(busy)throw Error('Fiscal engine busy');
  busy=true;
  try{
@@ -100,14 +100,16 @@ async function fiscalCheckout(sale,mappings,commitLocal){
   if(c.config.deviceOperatingMode!=='Online'||c.status.fiscalDayStatus!=='FiscalDayOpened'||!state||state.fiscalDayNo!==c.status.lastFiscalDayNo)throw Error('Ask manager to open fiscal day first');
   if(state.redErrors?.length||(c.status.lastReceiptGlobalNo??0)!==state.receiptGlobalNo)throw Error('Fiscal counters or validation errors need review');
   const taxes=c.config.applicableTaxes.filter(t=>(!t.validFrom||Date.parse(t.validFrom)<=Date.now())&&(!t.validTill||Date.parse(t.validTill)>=Date.now()));
-  const invoice='TEST-POS-'+c.identity.deviceId+'-'+(state.receiptGlobalNo+1);
-  const draft=LawnlinkFiscalDraft.buildSaleDraft(sale,mappings,taxes,invoice);
+  const invoice=(credit?'TEST-CN-':'TEST-POS-')+c.identity.deviceId+'-'+(state.receiptGlobalNo+1);
+  if(credit&&sale.fiscal.deviceId!==c.identity.deviceId)throw Error('Original belongs to a different device');
+  const draft=credit?LawnlinkFiscalDraft.buildCreditDraft(sale,credit.reason,invoice):LawnlinkFiscalDraft.buildSaleDraft(sale,mappings,taxes,invoice);
   const prepared=await c.device.signReceipt(c.sdk.receiptInputFromJson(draft));
-  const intent={sale,prepared,deviceId:c.identity.deviceId,fiscalDayNo:state.fiscalDayNo};
+  const intent={sale,credit,prepared,deviceId:c.identity.deviceId,fiscalDayNo:state.fiscalDayNo};
   await write('pos-intent',intent);await storage.delete('lab-response');
   const result=await c.device.submitPrepared(prepared);
   const record=makeRecord(intent,result.receipt,result.response,result.qrData);
   await write('pos-record',record);
+  if(record.credit&&(record.response.validationErrors||[]).length)throw Error('Credit note has FDMS validation errors; do not refund. Manager review required');
   commitLocal(record);
   await storage.delete('pos-intent');
   return record;
@@ -115,7 +117,7 @@ async function fiscalCheckout(sale,mappings,commitLocal){
 }
 function makeRecord(intent,receipt,response,qrData){
  if(!response||!Number.isSafeInteger(response.receiptID)||response.receiptID<=0||!response.receiptServerSignature?.signature||receipt.invoiceNo!==intent.prepared.receipt.invoiceNo||!Array.isArray(response.validationErrors??[]))throw Error('Incomplete FDMS response; review pending');
- return {sale:intent.sale,deviceId:intent.deviceId,fiscalDayNo:intent.fiscalDayNo,receipt,response,qrData:qrData||null,verified:false};
+ return {sale:intent.sale,credit:intent.credit||null,deviceId:intent.deviceId,fiscalDayNo:intent.fiscalDayNo,receipt,response,qrData:qrData||null,verified:false};
 }
 async function recoverPos(commitLocal){
  if(busy)throw Error('Fiscal engine busy');busy=true;
@@ -124,7 +126,7 @@ async function recoverPos(commitLocal){
   const c=await context(),state=c.device.getState(),pending=await c.device.pendingReceipt(),response=await read('lab-response');
   if(!pending&&state?.receiptGlobalNo===intent.prepared.receipt.receiptGlobalNo&&response?.receipt?.invoiceNo===intent.prepared.receipt.invoiceNo){
    const record=makeRecord(intent,response.receipt,response.response,c.device.qrData(intent.prepared));
-   await write('pos-record',record);commitLocal(record);await storage.delete('pos-intent');return 'POS sale recovered. Reprint from Sales.';
+   await write('pos-record',record);if(record.credit&&(record.response.validationErrors||[]).length)throw Error('Credit note has FDMS validation errors; do not refund');commitLocal(record);await storage.delete('pos-intent');return 'POS sale recovered. Reprint from Sales.';
   }
   return 'Unresolved POS sale. Do not retry or close. Developer review required. Invoice '+intent.prepared.receipt.invoiceNo+'; server last global '+c.status.lastReceiptGlobalNo;
  }finally{busy=false}

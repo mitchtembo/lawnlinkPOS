@@ -47,10 +47,13 @@ jobs:
           persist-credentials: false
       - name: Bundle upstream SDK core
         run: |
+          node scripts/patch-fdms-credit.cjs upstream-fdms/src/core/device.ts
           npx --yes esbuild@0.25.12 upstream-fdms/src/core/index.ts --bundle --platform=browser --target=es2020 --format=iife --global-name=FDMS --outfile=app/src/main/assets/fdms-core.js
           cp upstream-fdms/LICENSE app/src/main/assets/FDMS-LICENSE.txt
       - name: Test fiscal draft adapter
-        run: node tests/fiscal-draft.test.cjs
+        run: |
+          node tests/fiscal-draft.test.cjs
+          node tests/fiscal-credit.test.cjs
       - name: Build APK
         env:
           POS_KEYSTORE_PASSWORD: ${{ secrets.POS_KEYSTORE_PASSWORD }}

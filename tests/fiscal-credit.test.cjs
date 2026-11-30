@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const {buildCreditDraft,buildSaleDraft}=require('../app/src/main/assets/fiscal-draft.js');
+const sale={total:1600,fiscal:{response:{receiptID:123,validationErrors:[]},receipt:{receiptType:'FiscalInvoice',receiptCurrency:'USD',receiptLinesTaxInclusive:true,receiptTotal:16,receiptLines:[{receiptLineType:'Sale',receiptLineName:'Beef Steak',receiptLinePrice:8,receiptLineQuantity:2,receiptLineTotal:16,taxID:513,taxPercent:0,receiptLineHSCode:'02013000'}],receiptPayments:[{moneyTypeCode:'Cash',paymentAmount:16}]}}};
+const c=buildCreditDraft(sale,'Returned','TEST-CN-1');
+assert.equal(c.receiptType,'CreditNote');assert.equal(c.lines[0].price,-8);assert.equal(c.lines[0].quantity,2);assert.equal(c.payments[0].amount,-16);assert.equal(c.creditDebitNote.receiptID,123);assert.equal(c.notes,'Returned');assert.equal(c.lines[0].taxId,513);
+assert.throws(()=>buildCreditDraft(sale,'','CN-2'),/reason/);
+assert.throws(()=>buildCreditDraft({...sale,total:1700},'Returned','CN-2'),/Unsupported/);
+assert.throws(()=>buildCreditDraft({...sale,fiscal:{...sale.fiscal,response:{receiptID:123,validationErrors:[{}]}}},'Returned','CN-2'),/validation errors/);
+const draft=buildSaleDraft({items:[{sku:'B',name:'Beef',unit:'kg',price:800,qty:625}],total:500,cash:1000,change:500},{B:{taxId:513,hsCode:'02013000'}},[{taxID:513,taxPercent:0}],'TEST-1');
+assert.equal(draft.lines[0].name,'Beef (kg)');
+console.log('Credit draft tests passed');

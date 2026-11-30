@@ -35,3 +35,7 @@ Normal Sell submits online test fiscal invoices using explicit manager-configure
 ## Phase 5 — QR receipt rendering (v1.6.3)
 
 ZXing core 3.5.3 generates the exact stored FDMS sandbox verification URL as a QR bitmap with a four-module quiet zone and medium error correction. Preview, Android PDF and Bluetooth ESC/POS raster output support it; plain receipt text retains the URL. PDF content is centered on the page. Reprints use stored fiscal references and never submit a new receipt. Hardware scan/print validation is still required. No fiscal credit notes or production activation in this build.
+
+## Phase 6 — v1.6.4 full fiscal credit notes
+
+Manager-only full cash credits use the original accepted fiscal invoice, original tax/price/quantity, required reason and negative amounts (ZIMRA RCPT022). The pinned SDK's sign multiplier is patched to avoid double-negating already-negative credit values. Durable POS intent blocks further submissions until resolved; validation errors block local refund/restock. Credit notes can be reprinted with QR. Partial credits, asymmetric half-cent weighted lines, automated uncertain-outcome recovery and live compliance approval remain pending. New weighted FDMS descriptions include (kg); receipt displays explicit price/kg. Old submitted invoices remain immutable.
