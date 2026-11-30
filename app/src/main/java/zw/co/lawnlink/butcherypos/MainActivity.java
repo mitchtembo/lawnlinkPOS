@@ -262,11 +262,12 @@ public class MainActivity extends Activity {
                     android.graphics.Rect area=page.getInfo().getContentRect();
                     Bitmap logo=receiptLogo();
                     try {
-                        float left=area.left+2;
+                        float left=area.left+(area.width()-logoWidth)/2;
                         page.getCanvas().drawBitmap(logo,null,new RectF(left,area.top+2,left+logoWidth,area.top+2+logoHeight),new Paint(Paint.FILTER_BITMAP_FLAG));
                     } finally {logo.recycle();}
+                    float left=area.left+(area.width()-logoWidth)/2;
                     float y=area.top+logoHeight+10-p.ascent();
-                    for(int j=i*linesPerPage;j<Math.min(lines.length,(i+1)*linesPerPage);j++) {page.getCanvas().drawText(lines[j],area.left+2,y,p);y+=lineHeight;}
+                    for(int j=i*linesPerPage;j<Math.min(lines.length,(i+1)*linesPerPage);j++) {page.getCanvas().drawText(lines[j],left,y,p);y+=lineHeight;}
                     doc.finishPage(page);written.add(new PageRange(i,i));
                 }
                 doc.writeTo(out); callback.onWriteFinished(written.toArray(new PageRange[0]));
