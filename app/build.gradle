@@ -15,10 +15,10 @@ android {
         buildTypes { debug { signingConfig signingConfigs.stable } }
     }
     defaultConfig {
-        applicationId 'zw.co.lawnlink.butcherypos'
+        applicationId 'zw.co.lawnlink.butcherypos.fiscaltest'
         minSdk 23
         targetSdk 35
-        versionCode 6
-        versionName '1.5'
+        versionCode 7
+        versionName '1.6.0'
     }
 }

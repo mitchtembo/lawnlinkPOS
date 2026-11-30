@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
     private class Bridge {
+        @JavascriptInterface public void openFiscalSetup() { runOnUiThread(() -> new FiscalSetup(MainActivity.this).show()); }
+
         @JavascriptInterface public String hashPin(String pin,String salt) {
             if(pin==null||salt==null||!pin.matches("[0-9]{6,10}")||!salt.matches("[a-f0-9]{32}"))return "";
             try {byte[] raw=new byte[16];for(int i=0;i<16;i++)raw[i]=(byte)Integer.parseInt(salt.substring(i*2,i*2+2),16);javax.crypto.spec.PBEKeySpec spec=new javax.crypto.spec.PBEKeySpec(pin.toCharArray(),raw,120000,256);byte[] digest=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded();spec.clearPassword();StringBuilder out=new StringBuilder();for(byte v:digest)out.append(String.format(java.util.Locale.ROOT,"%02x",v&255));return out.toString();}catch(Exception e){return "";}

@@ -19,3 +19,7 @@ Phase 1 adds a pure, unconnected receipt draft adapter and regression tests. The
 7. Test simulator and real FDMS sandbox, including weighted meat, mixed taxes, cash change, duplicate prevention, lost responses, restart, credit notes, day close, physical QR/printing and certificate recovery. Build a separately installed test APK with test-only identity/signing. No production activation until ZIMRA onboarding and approval are complete.
 
 References: [ZIMRA FDMS onboarding](https://www.zimra.co.zw/news/22-taxmans-corner/2307-compliance-with-the-zimra-fiscalisation-data-management-system-fdms), [HS codes](https://www.zimra.co.zw/news/2308-use-of-harmonized-system-codes-hs-codes-under-domestic-taxes-in-recording-of-sales-transactions-using-fiscal-devices).
+
+## Phase 2 — isolated test enrollment build
+
+The branch now installs as `zw.co.lawnlink.butcherypos.fiscaltest`, separate from the production package. Checkout and backup restore are blocked. Native Android test enrollment uses P-256 Keystore keys, PKCS#10 CSR, the fixed sandbox HTTPS endpoint, and read-only GetConfig/GetStatus with mutual TLS. A pending enrollment is recorded before RegisterDevice; ambiguous outcomes require ZIMRA recovery instead of a blind retry. Activation details are entered on the tablet, never committed. Do not uninstall the test APK or clear data after registration. Live connection must be verified on hardware; certificate renewal, receipt signing, QR, tax mapping, day lifecycle and journal remain incomplete.
