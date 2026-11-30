@@ -161,7 +161,7 @@ final class FiscalSetup {
             .append("\nCertificate valid until: ").append(config.optString("certificateValidTill",chain[0].getNotAfter().toString()));
         out.append("\n\nFDMS applicable taxes (not product classifications):");
         if(taxes!=null)for(int i=0;i<Math.min(taxes.length(),30);i++){JSONObject t=taxes.optJSONObject(i);if(t!=null)out.append("\n").append(t.optInt("taxID")).append(" · ").append(t.optString("taxName")).append(" · ").append(t.isNull("taxPercent")?"exempt":t.optString("taxPercent")+"%");}
-        out.append("\n\nReceipt submission is not enabled.");return out.toString();
+        out.append("\n\nFor sandbox transactions use Fiscal day & test receipt in Settings.");return out.toString();
     }
     private static final class FdmsRefusal extends Exception{
         final int status;FdmsRefusal(int status,String code){super("FDMS TEST returned HTTP "+status+(code.isEmpty()?"":" ("+code+")")+". Check portal details before retrying.");this.status=status;}
@@ -181,6 +181,63 @@ final class FiscalSetup {
             return new JSONObject(text);
         }finally{conn.disconnect();}
     }
+
+    // Only the bundled WebView engine may call these; no arbitrary host or path.
+    private SharedPreferences enginePrefs(){return activity.getSharedPreferences("fdms-test-engine-"+prefs.getString("id","none"),0);}
+    private JSONObject identity()throws Exception{
+        if(!prefs.contains("certificate")||prefs.getBoolean("pending",false))throw new IllegalStateException("Activate test device first");
+        return new JSONObject().put("deviceId",Long.parseLong(prefs.getString("id",""))).put("serialNumber",prefs.getString("serial","")).put("modelName",prefs.getString("model","")).put("modelVersion",prefs.getString("version",""));
+    }
+    private String resultError(Exception e){try{return new JSONObject().put("error",e.getClass().getSimpleName()).toString();}catch(Exception ignored){return "{\"error\":\"NativeError\"}";}}
+    String engineIdentity(){try{return new JSONObject().put("value",identity()).toString();}catch(Exception e){return resultError(e);}}
+    String engineSign(String data){try{
+        String id=identity().getString("deviceId");
+        byte[] bytes=Base64.decode(data,Base64.DEFAULT);if(bytes.length>1024*1024)throw new IOException("Input too large");
+        Signature sig=Signature.getInstance("SHA256withECDSA");sig.initSign((PrivateKey)keys().getKey(alias(id),null));sig.update(bytes);
+        return new JSONObject().put("value",Base64.encodeToString(sig.sign(),Base64.NO_WRAP)).toString();
+    }catch(Exception e){return resultError(e);}}
+    String engineStorage(String op,String key,String value){try{
+        identity();
+        if(!key.matches("(day-state|pending-submit|last-receipt-global-no|lab-intent|lab-record|lab-day-action|lab-response)"))throw new SecurityException("Unknown storage key");
+        SharedPreferences store=enginePrefs();
+        if("get".equals(op))return new JSONObject().put("value",store.contains(key)?store.getString(key,""):JSONObject.NULL).toString();
+        if("set".equals(op)){if(value.length()>2*1024*1024)throw new IOException("State too large");commit(store.edit().putString(key,value));}
+        else if("delete".equals(op))commit(store.edit().remove(key));else throw new SecurityException("Unknown operation");
+        return new JSONObject().put("value",true).toString();
+    }catch(Exception e){return resultError(e);}}
+    String engineRequest(String request){try{
+        JSONObject identity=identity(),r=new JSONObject(request);
+        String id=identity.getString("deviceId"),method=r.getString("method"),url=r.getString("url");
+        String prefix=HOST+"/Device/v1/"+id+"/";
+        if(!url.startsWith(prefix))throw new SecurityException("Not a test device endpoint");
+        String endpoint=url.substring(prefix.length());
+        boolean get="GET".equals(method)&&(endpoint.equals("GetStatus")||endpoint.equals("GetConfig"));
+        boolean post="POST".equals(method)&&(endpoint.equals("OpenDay")||endpoint.equals("SubmitReceipt")||endpoint.equals("CloseDay"));
+        if(!get&&!post)throw new SecurityException("Unsupported endpoint");
+        X509Certificate[] chain=certificates(prefs.getString("certificate",""));chain[0].checkValidity();
+        PrivateKey pk=(PrivateKey)keys().getKey(alias(id),null);
+        if(pk==null||!Arrays.equals(chain[0].getPublicKey().getEncoded(),keys().getCertificate(alias(id)).getPublicKey().getEncoded()))throw new GeneralSecurityException("Device key unavailable");
+        SSLContext ctx=SSLContext.getInstance("TLS");ctx.init(new KeyManager[]{new DeviceKeyManager(pk,chain)},null,new SecureRandom());
+        HttpsURLConnection conn=(HttpsURLConnection)new URL(url).openConnection();
+        try{
+            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(30000);conn.setReadTimeout(30000);conn.setRequestMethod(method);conn.setSSLSocketFactory(ctx.getSocketFactory());
+            conn.setRequestProperty("Accept","application/json");conn.setRequestProperty("DeviceModelName",identity.getString("modelName"));conn.setRequestProperty("DeviceModelVersion",identity.getString("modelVersion"));
+            if(post){String body=r.getString("body");byte[] bytes=body.getBytes(StandardCharsets.UTF_8);if(bytes.length>1024*1024)throw new IOException("Request too large");conn.setRequestProperty("Content-Type","application/json");conn.setDoOutput(true);conn.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=conn.getOutputStream()){out.write(bytes);}}
+            int status=conn.getResponseCode();InputStream input=status>=200&&status<300?conn.getInputStream():conn.getErrorStream();
+            ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+            if(input!=null)try(InputStream stream=input){byte[] bytes=new byte[4096];int n;while((n=stream.read(bytes))!=-1){if(buffer.size()+n>1024*1024)throw new IOException("Response too large");buffer.write(bytes,0,n);}}
+            String text=buffer.toString("UTF-8");JSONObject headers=new JSONObject();
+            for(String name:new String[]{"Date","OperationID"}){String val=conn.getHeaderField(name);if(val!=null)headers.put(name.toLowerCase(Locale.ROOT),val);}
+            JSONObject response=new JSONObject().put("status",status).put("headers",headers).put("text",text);
+            // Record successful submit response durably before returning to JS.
+            if(endpoint.equals("SubmitReceipt")&&status>=200&&status<300){
+                JSONObject receipt=new JSONObject(r.getString("body")).getJSONObject("receipt");
+                commit(enginePrefs().edit().putString("lab-response",new JSONObject().put("receipt",receipt).put("response",new JSONObject(text)).toString()));
+            }
+            return new JSONObject().put("value",response).toString();
+        }finally{conn.disconnect();}
+    }catch(Exception e){return resultError(e);}}
+
     private static final class DeviceKeyManager extends X509ExtendedKeyManager {
         private final PrivateKey key;private final X509Certificate[] certs;DeviceKeyManager(PrivateKey k,X509Certificate[] c){key=k;certs=c.clone();}
         private boolean ec(String type){return type!=null&&(type.equalsIgnoreCase("EC")||type.startsWith("EC_"));}

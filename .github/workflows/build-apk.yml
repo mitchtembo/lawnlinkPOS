@@ -38,6 +38,17 @@ jobs:
             chmod 600 "$RUNNER_TEMP/lawnlink.p12"
             echo "POS_KEYSTORE_PATH=$RUNNER_TEMP/lawnlink.p12" >> "$GITHUB_ENV"
           fi
+      - name: Fetch pinned upstream fiscal engine
+        uses: actions/checkout@v5
+        with:
+          repository: munashe-chivandire/zimra-fdms
+          ref: 5eaf3e4fc680c7065c43927b6bf81e8c1ef7ee35
+          path: upstream-fdms
+          persist-credentials: false
+      - name: Bundle upstream SDK core
+        run: |
+          npx --yes esbuild@0.25.12 upstream-fdms/src/core/index.ts --bundle --platform=browser --target=es2020 --format=iife --global-name=FDMS --outfile=app/src/main/assets/fdms-core.js
+          cp upstream-fdms/LICENSE app/src/main/assets/FDMS-LICENSE.txt
       - name: Test fiscal draft adapter
         run: node tests/fiscal-draft.test.cjs
       - name: Build APK

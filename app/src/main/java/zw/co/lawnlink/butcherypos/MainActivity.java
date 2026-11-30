@@ -87,6 +87,10 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
     private class Bridge {
+        @JavascriptInterface public String fiscalIdentity() { return new FiscalSetup(MainActivity.this).engineIdentity(); }
+        @JavascriptInterface public String fiscalRequest(String request) { return new FiscalSetup(MainActivity.this).engineRequest(request); }
+        @JavascriptInterface public String fiscalSign(String data) { return new FiscalSetup(MainActivity.this).engineSign(data); }
+        @JavascriptInterface public String fiscalStorage(String op,String key,String value) { return new FiscalSetup(MainActivity.this).engineStorage(op,key,value); }
         @JavascriptInterface public void openFiscalSetup() { runOnUiThread(() -> new FiscalSetup(MainActivity.this).show()); }
 
         @JavascriptInterface public String hashPin(String pin,String salt) {
