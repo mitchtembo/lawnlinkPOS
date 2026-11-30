@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String pendingExport;
     private String pendingBluetooth;
+    private String pendingBluetoothQr;
     private int pendingBluetoothWidth=58;
     private boolean pendingPrinterChoice;
     private static final String PRINTER_PREF = "printer_mac";
@@ -105,10 +106,32 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(i,SAVE); } catch (Exception e) { pendingExport=null; Toast.makeText(MainActivity.this,"Could not open file saver",Toast.LENGTH_LONG).show(); }
             });
         }
-        @JavascriptInterface public void choosePrinter() { runOnUiThread(() -> selectBluetoothPrinter(null,true,58)); }
+        @JavascriptInterface public void choosePrinter() { runOnUiThread(() -> selectBluetoothPrinter(null,true,58,null)); }
         @JavascriptInterface public void printBluetooth(String text, int width) {
             runOnUiThread(() -> {
-                if (validReceipt(text)) selectBluetoothPrinter(text,false,width==80?80:58);
+                if (validReceipt(text)) selectBluetoothPrinter(text,false,width==80?80:58,null);
+            });
+        }
+        @JavascriptInterface public String fiscalQrPng(String data) {
+            if(!validQr(data))return "";
+            Bitmap qr=null;
+            try {
+                qr=qrBitmap(data,264);
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                qr.compress(Bitmap.CompressFormat.PNG,100,out);
+                return android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+            } catch(Exception e){return "";} finally{if(qr!=null)qr.recycle();}
+        }
+        @JavascriptInterface public void printFiscalBluetooth(String text,int width,String qr) {
+            runOnUiThread(()->{if(!validReceipt(text))return;if(!validQr(qr)){message("Invalid or missing fiscal verification URL");return;}selectBluetoothPrinter(text,false,width==80?80:58,qr);});
+        }
+        @JavascriptInterface public void printFiscalPdf(String text,int width,String qr) {
+            runOnUiThread(()->{if(!validReceipt(text))return;if(!validQr(qr)){message("Invalid or missing fiscal verification URL");return;}
+                try{
+                    PrintManager pm=(PrintManager)getSystemService(PRINT_SERVICE);
+                    if(pm==null)throw new IllegalStateException("Print service unavailable");
+                    pm.print("Lawnlink TEST fiscal invoice",new ReceiptPrintAdapter(text,width==80?80:58,qr),new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME).build());
+                }catch(Exception e){message("Could not open fiscal receipt printing.");}
             });
         }
         @JavascriptInterface public void printReceipt(String text, int width) {
@@ -117,7 +140,7 @@ public class MainActivity extends Activity {
                 try {
                     PrintManager pm = (PrintManager)getSystemService(PRINT_SERVICE);
                     if (pm == null) throw new IllegalStateException("Print service unavailable");
-                    pm.print("Lawnlink receipt", new ReceiptPrintAdapter(text, width == 80 ? 80 : 58),
+                    pm.print("Lawnlink receipt", new ReceiptPrintAdapter(text, width == 80 ? 80 : 58,null),
                         new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME).build());
                 } catch (Exception e) { message("Could not open Android printing. Check your print service."); }
             });
@@ -131,11 +154,11 @@ public class MainActivity extends Activity {
         if (text == null || text.isEmpty() || text.length() > 100000) { message("Receipt is empty or too long"); return false; }
         return true;
     }
-    private void selectBluetoothPrinter(String text, boolean chooseOnly, int width) {
+    private void selectBluetoothPrinter(String text, boolean chooseOnly, int width,String qr) {
         if (printingBluetooth) { message("A receipt is already being sent"); return; }
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             if (pendingBluetooth != null || pendingPrinterChoice) { message("Bluetooth permission is pending"); return; }
-            pendingBluetooth = text; pendingPrinterChoice=chooseOnly; pendingBluetoothWidth=width;
+            pendingBluetooth = text; pendingBluetoothQr=qr; pendingPrinterChoice=chooseOnly; pendingBluetoothWidth=width;
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},BLUETOOTH_PERMISSION);
             return;
         }
@@ -145,23 +168,23 @@ public class MainActivity extends Activity {
             if (adapter == null || !adapter.isEnabled()) { message("Turn on Bluetooth and pair your receipt printer in Android settings."); return; }
             ArrayList<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
             if (devices.isEmpty()) { message("No paired devices. Pair your receipt printer in Android Bluetooth settings first."); return; }
-            if(!chooseOnly){String saved=getPreferences(MODE_PRIVATE).getString(PRINTER_PREF,"");for(BluetoothDevice device:devices){if(saved.equals(device.getAddress())){sendBluetooth(device,text,width);return;}}}
+            if(!chooseOnly){String saved=getPreferences(MODE_PRIVATE).getString(PRINTER_PREF,"");for(BluetoothDevice device:devices){if(saved.equals(device.getAddress())){sendBluetooth(device,text,width,qr);return;}}}
             String[] names = new String[devices.size()];
             for(int i=0;i<devices.size();i++) { BluetoothDevice device=devices.get(i); names[i]=(device.getName()==null?"Paired device":device.getName())+" ("+device.getAddress()+")"; }
             new AlertDialog.Builder(this).setTitle("Select ESC/POS receipt printer")
-                .setItems(names,(dialog,which)->{BluetoothDevice device=devices.get(which);getPreferences(MODE_PRIVATE).edit().putString(PRINTER_PREF,device.getAddress()).apply();if(chooseOnly)message("Receipt printer selected. Use Test receipt to verify.");else sendBluetooth(device,text,width);})
+                .setItems(names,(dialog,which)->{BluetoothDevice device=devices.get(which);getPreferences(MODE_PRIVATE).edit().putString(PRINTER_PREF,device.getAddress()).apply();if(chooseOnly)message("Receipt printer selected. Use Test receipt to verify.");else sendBluetooth(device,text,width,qr);})
                 .setNegativeButton("Cancel",null).show();
         } catch (Exception e) { message("Could not access paired Bluetooth devices. Check permissions."); }
     }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode,permissions,results);
         if (requestCode == BLUETOOTH_PERMISSION) {
-            String text=pendingBluetooth; boolean choose=pendingPrinterChoice; pendingBluetooth=null; pendingPrinterChoice=false;
-            if (results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED && (text!=null||choose)) selectBluetoothPrinter(text,choose,pendingBluetoothWidth);
+            String text=pendingBluetooth,qr=pendingBluetoothQr; boolean choose=pendingPrinterChoice; pendingBluetooth=null; pendingBluetoothQr=null; pendingPrinterChoice=false;
+            if (results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED && (text!=null||choose)) selectBluetoothPrinter(text,choose,pendingBluetoothWidth,qr);
             else message("Bluetooth permission is needed to print directly.");
         }
     }
-    private void sendBluetooth(BluetoothDevice device,String text,int width) {
+    private void sendBluetooth(BluetoothDevice device,String text,int width,String qr) {
         if (printingBluetooth) return;
         printingBluetooth=true;
         message("Sending receipt to printer...");
@@ -176,6 +199,7 @@ public class MainActivity extends Activity {
                 writeThermalLogo(out,width);
                 out.write(new byte[]{0x1b,0x61,0x00});
                 out.write(safe.getBytes(StandardCharsets.US_ASCII));
+                if(qr!=null){out.write(new byte[]{10,10});writeThermalQr(out,qr,width);}
                 out.write(new byte[]{10,10,10,10}); out.flush();
                 Thread.sleep(350);
                 result="Receipt sent. Check the printed copy.";
@@ -183,6 +207,38 @@ public class MainActivity extends Activity {
             final String status=result;
             runOnUiThread(()->{printingBluetooth=false;message(status);});
         }).start();
+    }
+    private boolean validQr(String url) {
+        return url!=null && url.length()<=240 && url.matches("https://fdmstest\\.zimra\\.co\\.zw/[0-9a-fA-F]+");
+    }
+    private Bitmap qrBitmap(String url,int size)throws Exception {
+        if(!validQr(url))throw new IllegalArgumentException("Invalid sandbox verification URL");
+        java.util.Map<com.google.zxing.EncodeHintType,Object> hints=new java.util.EnumMap<>(com.google.zxing.EncodeHintType.class);
+        hints.put(com.google.zxing.EncodeHintType.ERROR_CORRECTION,com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M);
+        hints.put(com.google.zxing.EncodeHintType.MARGIN,4);
+        com.google.zxing.common.BitMatrix matrix=new com.google.zxing.qrcode.QRCodeWriter().encode(url,com.google.zxing.BarcodeFormat.QR_CODE,size,size,hints);
+        int w=matrix.getWidth(),h=matrix.getHeight();int[] pixels=new int[w*h];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)pixels[y*w+x]=matrix.get(x,y)?android.graphics.Color.BLACK:android.graphics.Color.WHITE;
+        return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+    }
+    private void writeThermalQr(OutputStream out,String data,int paperWidth)throws Exception {
+        Bitmap qr=qrBitmap(data,paperWidth==80?288:240);
+        try{
+            int rowBytes=(qr.getWidth()+7)/8;
+            out.write(new byte[]{0x1b,0x61,0x01});
+            byte[] row=new byte[rowBytes];
+            for(int y0=0;y0<qr.getHeight();y0+=24){
+                int rows=Math.min(24,qr.getHeight()-y0);
+                out.write(new byte[]{0x1d,0x76,0x30,0x00,(byte)(rowBytes&255),(byte)(rowBytes>>8),(byte)(rows&255),(byte)(rows>>8)});
+                for(int y=y0;y<y0+rows;y++){
+                    java.util.Arrays.fill(row,(byte)0);
+                    for(int x=0;x<qr.getWidth();x++)if(qr.getPixel(x,y)==android.graphics.Color.BLACK)row[x/8]|=(byte)(0x80>>(x%8));
+                    out.write(row);
+                }
+                out.flush();Thread.sleep(35);
+            }
+            out.write(new byte[]{10,0x1b,0x61,0x00});
+        }finally{qr.recycle();}
     }
     private Bitmap receiptLogo() throws IOException {
         try(InputStream stream=getAssets().open("receipt-logo.png")){
@@ -226,10 +282,12 @@ public class MainActivity extends Activity {
     private class ReceiptPrintAdapter extends PrintDocumentAdapter {
         private final String[] lines;
         private final int rollWidth;
+        private final String qr;
+        private float qrSize;
         private PrintAttributes attrs;
         private int pages=0, linesPerPage=0;
         private float fontSize, lineHeight, logoWidth, logoHeight;
-        ReceiptPrintAdapter(String text,int width) { lines=text.split("\\n",-1); rollWidth=width; }
+        ReceiptPrintAdapter(String text,int width,String qr) { lines=text.split("\\n",-1); rollWidth=width; this.qr=qr; }
         @Override public void onLayout(PrintAttributes oldAttrs, PrintAttributes newAttrs, CancellationSignal signal, LayoutResultCallback callback, Bundle extras) {
             if(signal.isCanceled()){callback.onLayoutCancelled();return;}
             attrs=newAttrs;
@@ -246,7 +304,10 @@ public class MainActivity extends Activity {
                 lineHeight=fontSize*1.35f;
                 Bitmap logo=receiptLogo();
                 try {logoWidth=maxWidth;logoHeight=logoWidth*logo.getHeight()/logo.getWidth();} finally {logo.recycle();}
-                linesPerPage=Math.max(1,(int)((area.height()-logoHeight-16)/lineHeight));
+                qrSize=qr==null?0:Math.min(maxWidth,110f);
+                float available=area.height()-logoHeight-16-(qr==null?0:qrSize+10);
+                if(available<lineHeight)throw new IllegalArgumentException("Page is too short for receipt and QR");
+                linesPerPage=(int)(available/lineHeight);
                 pages=(lines.length+linesPerPage-1)/linesPerPage;
                 PrintDocumentInfo info=new PrintDocumentInfo.Builder("Lawnlink-receipt.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(pages).build();
                 callback.onLayoutFinished(info,!newAttrs.equals(oldAttrs));
@@ -268,11 +329,20 @@ public class MainActivity extends Activity {
                     android.graphics.Rect area=page.getInfo().getContentRect();
                     Bitmap logo=receiptLogo();
                     try {
-                        float left=area.left+2;
+                        float left=area.left+(area.width()-logoWidth)/2;
                         page.getCanvas().drawBitmap(logo,null,new RectF(left,area.top+2,left+logoWidth,area.top+2+logoHeight),new Paint(Paint.FILTER_BITMAP_FLAG));
                     } finally {logo.recycle();}
+                    float left=area.left+(area.width()-logoWidth)/2;
                     float y=area.top+logoHeight+10-p.ascent();
-                    for(int j=i*linesPerPage;j<Math.min(lines.length,(i+1)*linesPerPage);j++) {page.getCanvas().drawText(lines[j],area.left+2,y,p);y+=lineHeight;}
+                    for(int j=i*linesPerPage;j<Math.min(lines.length,(i+1)*linesPerPage);j++) {page.getCanvas().drawText(lines[j],left,y,p);y+=lineHeight;}
+                    if(qr!=null&&i==pages-1){
+                        Bitmap bitmap=qrBitmap(qr,264);
+                        try{
+                            float x=left+(logoWidth-qrSize)/2,top=y+4;
+                            if(top+qrSize>area.bottom)throw new IOException("QR would be clipped");
+                            page.getCanvas().drawBitmap(bitmap,null,new RectF(x,top,x+qrSize,top+qrSize),new Paint());
+                        }finally{bitmap.recycle();}
+                    }
                     doc.finishPage(page);written.add(new PageRange(i,i));
                 }
                 doc.writeTo(out); callback.onWriteFinished(written.toArray(new PageRange[0]));

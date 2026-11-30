@@ -31,3 +31,7 @@ Pinned upstream commit `5eaf3e4fc680c7065c43927b6bf81e8c1ef7ee35` (0.4.1) bundle
 ## Phase 4 — sandbox POS checkout
 
 Normal Sell submits online test fiscal invoices using explicit manager-configured per-SKU tax/HS mappings. A durable native intent precedes network submission; local sales and stock commit only after a complete response. Local recovery is idempotent when response and SDK state match; uncertain outcomes block further transactions for developer review. Fiscal refunds disabled until credit notes implemented. Receipt shows fiscal reference, tax and verification URL; physical QR bitmap printing remains pending. This build remains test-only; no production credentials or sales.
+
+## Phase 5 — QR receipt rendering (v1.6.3)
+
+ZXing core 3.5.3 generates the exact stored FDMS sandbox verification URL as a QR bitmap with a four-module quiet zone and medium error correction. Preview, Android PDF and Bluetooth ESC/POS raster output support it; plain receipt text retains the URL. PDF content is centered on the page. Reprints use stored fiscal references and never submit a new receipt. Hardware scan/print validation is still required. No fiscal credit notes or production activation in this build.
