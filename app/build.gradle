@@ -1,7 +1,18 @@
-plugins { id 'com.android.application' }
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+react {
+ root = file("..")
+ reactNativeDir = file("../node_modules/react-native")
+ codegenDir = file("../node_modules/@react-native/codegen")
+ cliFile = file("../node_modules/react-native/cli.js")
+ debuggableVariants = []
+ autolinkLibrariesWithApp()
+}
 android {
     namespace 'zw.co.lawnlink.butcherypos'
-    compileSdk 35
+    compileSdk 36
+    ndkVersion '27.1.12297006'
     def stableKey = System.getenv('POS_KEYSTORE_PATH')
     if (stableKey) {
         signingConfigs {
@@ -15,10 +26,12 @@ android {
         buildTypes { debug { signingConfig signingConfigs.stable } }
     }
     defaultConfig {
-        applicationId 'zw.co.lawnlink.butcherypos'
-        minSdk 23
+        applicationId 'zw.co.lawnlink.butcherypos.rnpreview'
+        minSdk 24
         targetSdk 35
-        versionCode 12
-        versionName '1.7.0'
+        versionCode 13
+        versionName '1.8.0'
     }
 }
+
+dependencies { implementation 'com.facebook.react:react-android'; implementation 'com.facebook.react:hermes-android' }

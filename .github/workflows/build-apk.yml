@@ -2,7 +2,7 @@ name: Build Lawnlink POS APK
 on:
   workflow_dispatch:
   push:
-    branches: [feature/standard-pos-redesign]
+    branches: [feature/react-native-standard]
 permissions:
   contents: read
 jobs:
@@ -14,19 +14,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify Android SDK 35
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned React Native dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify Android SDK 36
         shell: bash
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/aapt2" ]]; then
-            sdkmanager --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          if [[ ! -f "$sdk/platforms/android-36/android.jar" || ! -x "$sdk/build-tools/36.0.0/aapt2" ]]; then
+            sdkmanager --sdk_root="$sdk" 'platforms;android-36' 'build-tools;36.0.0'
           fi
-          test -f "$sdk/platforms/android-35/android.jar"
-          test -x "$sdk/build-tools/35.0.0/aapt2"
+          test -f "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.0.0/aapt2"
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.14.3'
       - name: Prepare permanent signing key (if configured)
         env:
           POS_KEYSTORE_B64: ${{ secrets.POS_KEYSTORE_B64 }}
@@ -38,8 +43,8 @@ jobs:
             chmod 600 "$RUNNER_TEMP/lawnlink.p12"
             echo "POS_KEYSTORE_PATH=$RUNNER_TEMP/lawnlink.p12" >> "$GITHUB_ENV"
           fi
-      - name: Test offline checkout and receipt formatting
-        run: node tests/standard-pos.test.cjs
+      - name: Test native offline engine
+        run: node tests/native-pos.test.cjs
       - name: Build APK
         env:
           POS_KEYSTORE_PASSWORD: ${{ secrets.POS_KEYSTORE_PASSWORD }}
@@ -51,11 +56,11 @@ jobs:
           version=$(sed -nE "s/^[[:space:]]*versionName[[:space:]]+['\"]([^'\"]+)['\"].*/\1/p" app/build.gradle)
           [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]
           mkdir -p dist
-          filename="Lawnlink-Standard-POS-v${version}.apk"
+          filename="Lawnlink-Native-Preview-v${version}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/$filename"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
         with:
-          name: Lawnlink-Standard-POS-APK
+          name: Lawnlink-Native-Preview-APK
           path: dist/${{ steps.apk.outputs.filename }}
           if-no-files-found: error

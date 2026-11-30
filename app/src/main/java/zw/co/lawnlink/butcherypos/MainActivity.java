@@ -31,16 +31,17 @@ import java.text.Normalizer;
 import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
-import android.webkit.*;
+import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 import android.view.View;
 import android.view.WindowInsets;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-public class MainActivity extends Activity {
-    private WebView web;
-    private ValueCallback<Uri[]> picker;
+public class MainActivity extends com.facebook.react.ReactActivity {
+    @Override protected String getMainComponentName(){return "LawnlinkNative";}
+    private com.facebook.react.bridge.Promise pendingImport;
+    public Bridge bridge(){return new Bridge();}
     private String pendingExport;
     private String pendingBluetooth;
     private int pendingBluetoothWidth=58;
@@ -51,42 +52,17 @@ public class MainActivity extends Activity {
     private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private static final int PICK = 41, SAVE = 42;
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        web = new WebView(this);
-        web.setBackgroundColor(0xfff7f8f4);
-        if (android.os.Build.VERSION.SDK_INT >= 35) {
-            web.setOnApplyWindowInsetsListener((v, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false); s.setAllowContentAccess(true);
-        s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !"file:///android_asset/index.html".equals(request.getUrl().toString());
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !"file:///android_asset/index.html".equals(url);
-            }
-        });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams params) {
-                if (picker != null) picker.onReceiveValue(null);
-                picker = cb;
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
-                try { startActivityForResult(i, PICK); } catch (Exception e) { picker.onReceiveValue(null); picker = null; }
-                return true;
-            }
-        });
-        web.addJavascriptInterface(new Bridge(), "NativePOS");
-        setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        super.onCreate(null);
     }
-    private class Bridge {
+    public void pickNative(com.facebook.react.bridge.Promise promise){
+        runOnUiThread(()->{
+            if(pendingImport!=null){promise.reject("BUSY","Another file is open");return;}
+            pendingImport=promise;
+            Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");
+            try{startActivityForResult(intent,PICK);}catch(Exception e){pendingImport=null;promise.reject("PICK",e);}
+        });
+    }
+    public class Bridge {
         @JavascriptInterface public String hashPin(String pin,String salt) {
             if(pin==null||salt==null||!pin.matches("[0-9]{6,10}")||!salt.matches("[a-f0-9]{32}"))return "";
             try {byte[] raw=new byte[16];for(int i=0;i<16;i++)raw[i]=(byte)Integer.parseInt(salt.substring(i*2,i*2+2),16);javax.crypto.spec.PBEKeySpec spec=new javax.crypto.spec.PBEKeySpec(pin.toCharArray(),raw,120000,256);byte[] digest=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded();spec.clearPassword();StringBuilder out=new StringBuilder();for(byte v:digest)out.append(String.format(java.util.Locale.ROOT,"%02x",v&255));return out.toString();}catch(Exception e){return "";}
@@ -277,7 +253,15 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request==PICK && picker!=null){ picker.onReceiveValue(result==RESULT_OK && data!=null && data.getData()!=null ? new Uri[]{data.getData()}:null); picker=null; }
+        if(request==PICK && pendingImport!=null){
+            com.facebook.react.bridge.Promise p=pendingImport;pendingImport=null;
+            if(result!=RESULT_OK||data==null||data.getData()==null){p.resolve(null);return;}
+            try(InputStream in=getContentResolver().openInputStream(data.getData());java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                if(in==null)throw new IOException("Cannot read file");
+                byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>15*1024*1024)throw new IOException("File exceeds 15 MB");}
+                p.resolve(out.toString("UTF-8"));
+            }catch(Exception e){p.reject("READ",e);}
+        }
         if(request==SAVE){
             if(result==RESULT_OK && data!=null && data.getData()!=null && pendingExport!=null){
                 try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
